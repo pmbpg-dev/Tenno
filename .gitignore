@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.env.local
+.next
+coverage
+*.log
+uploads
+playwright-report
+test-results
+.env.prod

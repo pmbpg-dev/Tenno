@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1
+# API image. Build context = repository root:  docker build -f Dockerfile.api -t tenno-api .
+FROM node:22-bookworm-slim AS base
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+
+FROM base AS deps
+COPY package.json package-lock.json* ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+# Commit package-lock.json for reproducible installs (npm ci). Without it this falls back to npm install.
+RUN if [ -f package-lock.json ]; then npm ci --workspace apps/api; else npm install --workspace apps/api; fi
+
+FROM deps AS build
+COPY apps/api apps/api
+RUN npx --workspace apps/api prisma generate && npm run build --workspace apps/api
+
+FROM base AS run
+ENV NODE_ENV=production
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/apps/api/dist ./apps/api/dist
+COPY --from=build /app/apps/api/prisma ./apps/api/prisma
+COPY --from=build /app/apps/api/package.json ./apps/api/package.json
+WORKDIR /app/apps/api
+USER node
+EXPOSE 4000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+# Applies pending migrations (Prisma takes an advisory lock, so several replicas starting together are safe), then starts.
+CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]

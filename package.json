@@ -1,0 +1,19 @@
+{
+  "name": "tenno",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "api:dev": "npm run start:dev -w apps/api",
+    "api:test": "npm test -w apps/api",
+    "db:up": "docker compose up -d",
+    "web:dev": "npm run dev -w apps/web",
+    "web:build": "npm run build -w apps/web",
+    "web:test": "npm test -w apps/web",
+    "db:init": "npm run db:init -w apps/api",
+    "seed": "npm run seed -w apps/api",
+    "e2e": "npm run e2e -w apps/web",
+    "audit:routes": "npm run audit:routes -w apps/api"
+  }
+}

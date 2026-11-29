@@ -1,0 +1,6 @@
+# Automatic HTTPS (Let's Encrypt). Only this proxy is exposed; the API stays on the private network because the
+# browser talks to the website, which forwards /api to the API.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}

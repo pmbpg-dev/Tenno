@@ -1,0 +1,433 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+
+// ───────────── Enums ─────────────
+
+enum Role {
+  CUSTOMER
+  SELLER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum SellerStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum ShopStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum StoreType {
+  NORMAL
+  FEATURED
+  PREMIUM
+}
+
+enum City {
+  SAVEH
+}
+
+enum PlanType {
+  TRIAL
+  ONE_MONTH
+  SIX_MONTHS
+  TWELVE_MONTHS
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+}
+
+enum SubscriptionAction {
+  TRIAL_STARTED
+  PLAN_ACTIVATED
+  TIME_ADDED
+  TIME_REMOVED
+  EXPIRY_SET
+  STATUS_CHANGED
+  AUTO_EXPIRED
+}
+
+enum AnalyticsEventType {
+  STORE_VIEW
+  PRODUCT_VIEW
+  PROFILE_VISIT
+  MAP_CLICK
+  PHONE_CLICK
+  INSTAGRAM_CLICK
+  TELEGRAM_CLICK
+  WHATSAPP_CLICK
+}
+
+enum ReportTargetType {
+  SHOP
+  PRODUCT
+}
+
+enum ReportReason {
+  INAPPROPRIATE_CONTENT
+  FAKE_INFORMATION
+  WRONG_CATEGORY
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum BannerType {
+  HERO
+  PROMOTIONAL
+  FEATURED_COLLECTION
+}
+
+// ───────────── Users & auth ─────────────
+
+model User {
+  id           String        @id @default(cuid())
+  name         String
+  phone        String        @unique
+  email        String?       @unique
+  passwordHash String
+  role         Role          @default(CUSTOMER)
+  status       UserStatus    @default(ACTIVE)
+  // Only set for SELLER accounts. Source of truth for approval.
+  sellerStatus SellerStatus?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  shop            Shop?
+  subscription    Subscription?
+  refreshTokens   RefreshToken[]
+  favorites       Favorite[]
+  savedShops      SavedShop[]
+  reportsFiled    Report[]              @relation("ReportReporter")
+  reportsReviewed Report[]              @relation("ReportReviewer")
+  historyAsSeller SubscriptionHistory[] @relation("HistorySeller")
+  historyAsAdmin  SubscriptionHistory[] @relation("HistoryAdmin")
+  notesAboutUser  AdminNote[]           @relation("NoteSeller")
+  notesWritten    AdminNote[]           @relation("NoteAuthor")
+
+  @@index([role, status])
+  @@index([sellerStatus])
+  @@index([createdAt])
+}
+
+model RefreshToken {
+  id           String    @id @default(cuid())
+  userId       String
+  // All tokens produced by rotating one login share a family. Reuse of a revoked token revokes the family.
+  familyId     String
+  tokenHash    String    @unique
+  userAgent    String?
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+}
+
+// ───────────── Subscriptions ─────────────
+
+// Configurable plan limits: change rows, not code.
+model Plan {
+  id                String   @id @default(cuid())
+  type              PlanType @unique
+  durationDays      Int
+  maxActiveProducts Int
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  subscriptions Subscription[]
+}
+
+// One current subscription per seller. startDate/endDate are NULL while a seller is
+// waiting for admin approval (trial clock starts at approval). NULL endDate => never visible.
+model Subscription {
+  id        String             @id @default(cuid())
+  userId    String             @unique
+  planId    String
+  status    SubscriptionStatus
+  startDate DateTime?
+  endDate   DateTime?
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  user    User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  plan    Plan                  @relation(fields: [planId], references: [id], onDelete: Restrict)
+  history SubscriptionHistory[]
+
+  @@index([status, endDate])
+  @@index([endDate])
+}
+
+// Immutable audit trail. Never updated or deleted by application code.
+model SubscriptionHistory {
+  id               String             @id @default(cuid())
+  subscriptionId   String
+  sellerId         String
+  adminId          String?
+  action           SubscriptionAction
+  previousEndDate  DateTime?
+  newEndDate       DateTime?
+  previousStatus   SubscriptionStatus?
+  newStatus        SubscriptionStatus?
+  daysAdded        Int                @default(0)
+  daysRemoved      Int                @default(0)
+  note             String?
+  createdAt        DateTime           @default(now())
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  seller       User         @relation("HistorySeller", fields: [sellerId], references: [id], onDelete: Restrict)
+  admin        User?        @relation("HistoryAdmin", fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([subscriptionId, createdAt])
+  @@index([sellerId, createdAt])
+}
+
+model AdminNote {
+  id        String   @id @default(cuid())
+  sellerId  String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  seller User @relation("NoteSeller", fields: [sellerId], references: [id], onDelete: Restrict)
+  author User @relation("NoteAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([sellerId, createdAt])
+}
+
+// ───────────── Catalog ─────────────
+
+// Note: the spec's isFeatured / isPremium flags are represented by storeType (one source of truth,
+// no contradictory states). featuredOrder gives deterministic ordering inside the featured list.
+model Shop {
+  id            String     @id @default(cuid())
+  ownerId       String     @unique
+  username      String     @unique
+  slug          String     @unique
+  shopName      String
+  description   String?
+  profileImage  String?
+  coverImage    String?
+  address       String
+  city          City       @default(SAVEH)
+  latitude      Float?
+  longitude     Float?
+  phone         String
+  instagramUrl  String?
+  telegramUrl   String?
+  whatsappNumber String?
+  workingHours  Json?
+  status        ShopStatus @default(ACTIVE)
+  storeType     StoreType  @default(NORMAL)
+  featuredOrder Int?
+  deletedAt     DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  owner      User        @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  products   Product[]
+  savedBy    SavedShop[]
+  analytics  AnalyticsEvent[]
+
+  @@index([status, storeType])
+  @@index([city, status])
+  @@index([shopName])
+  @@index([createdAt])
+}
+
+model Category {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  slug         String   @unique
+  displayOrder Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  products    Product[]
+  collections FeaturedCollection[]
+
+  @@index([isActive, displayOrder])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  shopId      String
+  categoryId  String
+  name        String
+  slug        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  shop      Shop           @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  category  Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  images    ProductImage[]
+  variants  Variant[]
+  favorites Favorite[]
+  analytics AnalyticsEvent[]
+
+  @@unique([shopId, slug])
+  @@index([shopId, isActive])
+  @@index([categoryId, isActive])
+  @@index([name])
+  @@index([createdAt])
+}
+
+model ProductImage {
+  id           String   @id @default(cuid())
+  productId    String
+  imageUrl     String
+  displayOrder Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, displayOrder])
+}
+
+// quantity >= 0 is enforced by a CHECK constraint (see prisma/sql/constraints.sql).
+model Variant {
+  id        String   @id @default(cuid())
+  productId String
+  size      String
+  color     String
+  quantity  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, size, color])
+  @@index([productId])
+}
+
+// ───────────── Customer interactions ─────────────
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  productId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@index([productId])
+  @@index([userId, createdAt])
+}
+
+model SavedShop {
+  id        String   @id @default(cuid())
+  userId    String
+  shopId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, shopId])
+  @@index([shopId])
+  @@index([userId, createdAt])
+}
+
+// Deliberately has no userId: analytics never identify customers.
+model AnalyticsEvent {
+  id        String             @id @default(cuid())
+  type      AnalyticsEventType
+  shopId    String
+  productId String?
+  createdAt DateTime           @default(now())
+
+  shop    Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([shopId, type, createdAt])
+  @@index([productId, type])
+}
+
+model Report {
+  id           String           @id @default(cuid())
+  reporterId   String
+  targetType   ReportTargetType
+  targetId     String
+  reason       ReportReason
+  details      String?
+  status       ReportStatus     @default(OPEN)
+  reviewedById String?
+  resolution   String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  reporter User  @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+  reviewer User? @relation("ReportReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+}
+
+// ───────────── Editorial content ─────────────
+
+model Banner {
+  id           String     @id @default(cuid())
+  type         BannerType
+  title        String
+  description  String?
+  imageUrl     String
+  ctaLabel     String?
+  linkUrl      String?
+  displayOrder Int        @default(0)
+  isActive     Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([type, isActive, displayOrder])
+}
+
+model FeaturedCollection {
+  id           String    @id @default(cuid())
+  slug         String    @unique
+  title        String
+  description  String?
+  imageUrl     String?
+  categoryId   String?
+  displayOrder Int       @default(0)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([isActive, displayOrder])
+}

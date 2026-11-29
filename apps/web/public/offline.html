@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>آفلاین | تنو</title>
+  <style>
+    :root { --bg:#FAFAF8; --fg:#111; --muted:#6B6B6B; --border:#EAEAEA; --card:#fff; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#0A0A0A; --fg:#F5F5F5; --muted:#A1A1A1; --border:#262626; --card:#111; } }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100dvh; display:grid; place-items:center; padding:24px; background:var(--bg); color:var(--fg);
+           font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; line-height:1.8; }
+    main { max-width:26rem; text-align:center; background:var(--card); border:1px solid var(--border); border-radius:16px; padding:40px 28px; }
+    .brand { font-weight:700; letter-spacing:.2em; font-size:22px; margin:0 0 16px; }
+    h1 { font-size:18px; margin:0 0 8px; }
+    p { color:var(--muted); font-size:14px; margin:0 0 20px; }
+    button { height:44px; padding:0 24px; border-radius:12px; border:0; background:var(--fg); color:var(--bg); font:inherit; font-size:14px; cursor:pointer; }
+    button:focus-visible { outline:2px solid var(--fg); outline-offset:2px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="brand">TENNO</p>
+    <h1>به اینترنت وصل نیستید</h1>
+    <p>این صفحه هنوز ذخیره نشده است. اینترنت خود را بررسی کنید و دوباره تلاش کنید.</p>
+    <button type="button" onclick="location.reload()">تلاش دوباره</button>
+  </main>
+</body>
+</html>

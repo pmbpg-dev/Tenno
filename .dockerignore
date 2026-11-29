@@ -1,0 +1,11 @@
+**/node_modules
+**/.next
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+.git
+**/coverage
+**/uploads
+apps/web/e2e
+apps/web/playwright-report

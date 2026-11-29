@@ -1,0 +1,99 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "swiper/css";
+@import "swiper/css/pagination";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens. Neutral palette only: no brown, gold or beige accents. */
+:root {
+  --background: #FAFAF8;
+  --foreground: #111111;
+  --card: #FFFFFF;
+  --card-foreground: #111111;
+  --muted: #F2F2F2;
+  --muted-foreground: #6B6B6B;
+  --border: #EAEAEA;
+  --input: #EAEAEA;
+  --ring: #111111;
+  --primary: #000000;
+  --primary-foreground: #FFFFFF;
+  --secondary: #2B2B2B;
+  --secondary-foreground: #FFFFFF;
+  --destructive: #C62828;
+}
+
+/* A dedicated dark palette, not an inversion of the light one. */
+.dark {
+  --background: #0A0A0A;
+  --foreground: #F5F5F5;
+  --card: #111111;
+  --card-foreground: #F5F5F5;
+  --muted: #1A1A1A;
+  --muted-foreground: #A1A1A1;
+  --border: #262626;
+  --input: #262626;
+  --ring: #F5F5F5;
+  --primary: #F5F5F5;
+  --primary-foreground: #0A0A0A;
+  --secondary: #D4D4D4;
+  --secondary-foreground: #0A0A0A;
+  --destructive: #EF5350;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-destructive: var(--destructive);
+
+  /* Geist for Latin, Vazirmatn picks up the Persian glyphs Geist does not have. */
+  --font-sans: var(--font-geist), var(--font-vazirmatn), Inter, system-ui, sans-serif;
+
+  --radius-card: 16px;
+  --radius-button: 12px;
+  --radius-input: 14px;
+  --radius-dialog: 16px;
+  --radius-nav: 24px;
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  html { -webkit-tap-highlight-color: transparent; }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  ::selection { background: var(--primary); color: var(--primary-foreground); }
+}
+
+/* Swiper pagination in the monochrome palette */
+.swiper-pagination-bullet { background: var(--foreground) !important; opacity: .35; }
+.swiper-pagination-bullet-active { opacity: 1; }
+.maplibregl-ctrl-attrib { font-size: 10px; }
+
+/* Respect "reduce motion" for everything, including CSS transitions and third-party widgets (Swiper, MapLibre). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

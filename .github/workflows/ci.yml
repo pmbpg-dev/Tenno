@@ -1,0 +1,113 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: tenno, POSTGRES_PASSWORD: tenno, POSTGRES_DB: tenno }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tenno" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgresql://tenno:tenno@localhost:5432/tenno
+      TEST_DATABASE_URL: postgresql://tenno:tenno@localhost:5432/tenno_test
+      TEST_REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-jwt-secret-ci-jwt-secret-123456
+      JWT_REFRESH_SECRET: ci-refresh-secret-ci-refresh-654321
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx prisma generate
+        working-directory: apps/api
+      - name: Create the test database and apply migrations to both databases
+        working-directory: apps/api
+        run: |
+          PGPASSWORD=tenno psql -h localhost -U tenno -d tenno -c 'CREATE DATABASE tenno_test'
+          npx prisma migrate deploy
+          DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
+      - run: npm run lint
+        working-directory: apps/api
+      - run: npx tsc --noEmit -p tsconfig.json
+        working-directory: apps/api
+      - run: npm test
+        working-directory: apps/api
+      - run: npm run test:e2e
+        working-directory: apps/api
+
+  web:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      INTERNAL_API_URL: http://localhost:4000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+        working-directory: apps/web
+      - run: npm run lint
+        working-directory: apps/web
+      - run: npm test
+        working-directory: apps/web
+      - run: npm run build
+        working-directory: apps/web
+
+  # Full browser journey (customer -> seller -> admin). On main or manually, because it starts the whole stack.
+  browser-e2e:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [api, web]
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: tenno, POSTGRES_PASSWORD: tenno, POSTGRES_DB: tenno }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tenno" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgresql://tenno:tenno@localhost:5432/tenno
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-jwt-secret-ci-jwt-secret-123456
+      JWT_REFRESH_SECRET: ci-refresh-secret-ci-refresh-654321
+      SEED_ADMIN_PHONE: "09120000000"
+      SEED_ADMIN_PASSWORD: "CiAdminPassword-12345"
+      E2E_ADMIN_PHONE: "09120000000"
+      E2E_ADMIN_PASSWORD: "CiAdminPassword-12345"
+      PUBLIC_API_URL: http://localhost:4000
+      MEDIA_ORIGIN: http://localhost:4000
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      INTERNAL_API_URL: http://localhost:4000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx prisma generate && npm run db:init && npm run seed && npm run build
+        working-directory: apps/api
+      - run: npm run build
+        working-directory: apps/web
+      - run: (cd apps/api && npm run start:prod &) ; (cd apps/web && npm run start &) ; npx wait-on -t 90000 http://localhost:4000/health http://localhost:3000
+      - run: npm run e2e:install
+        working-directory: apps/web
+      - run: npm run e2e
+        working-directory: apps/web
+        env: { E2E_PROD: "1" }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: playwright-report, path: apps/web/playwright-report }
